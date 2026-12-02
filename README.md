@@ -14,14 +14,30 @@ ContagemInversoes/
 ├── src/
 │   ├── Main.java
 │   ├── algoritmos/
-│   │   └── ContagemInversoes.java
+│   │   ├── ContagemInversoes.java
+│   │   └── ContadorPrimitivas.java
 │   ├── testes/
-│   │   └── TestesInversoes.java
+│   │   ├── TestesInversoes.java
+│   │   └── ValidacaoContadorPrimitivas.java
 │   └── experimentos/
 │       └── Experimento.java
 ├── resultados/
-│   ├── tempos.csv
+│   ├── tempos(5).csv
+│   ├── validacao_primitivas.csv
+│   ├── medianas_tempos_ms.csv
+│   ├── medianas_e_tempo_normalizado.csv
+│   ├── resumo_maior_tamanho.csv
+│   ├── speedup_v0_v6.csv
+│   ├── ambiente_execucao.txt
+│   ├── validacao_dados.txt
+│   ├── testes_execucao.txt
+│   ├── LEIA-ME.txt
 │   └── graficos/
+│       ├── grafico_tempo_n_decrescente.png
+│       ├── grafico_tempo_n_aleatorio.png
+│       ├── grafico_tempo_sobre_fn_decrescente.png
+│       └── grafico_tempo_sobre_fn_aleatorio.png
+├── .gitignore
 └── README.md
 ```
 
@@ -410,7 +426,7 @@ f_6(n)=F_6(n)+3n+10
 
 ### 10.2 V5 — Merge Sort tradicional
 
-A V5 copia o intervalo inteiro para o vetor auxiliar e intercala usando `aux[i]` e `aux[j]`.
+A V5 copia o intervalo inteiro para o vetor auxiliar e intercala usando `aux[i]` e `aux[j]`. O custo da chamada a `intercalarV5` é contabilizado na tabela da função recursiva; a tabela a seguir detalha apenas o corpo da intercalação.
 
 **Contagem da função `intercalarV5`**
 
@@ -452,7 +468,7 @@ M_5(m)=16m+4R+8
 
 Em toda chamada, a condição `inicio >= fim` custa 1. Nas chamadas-base, `return 0` custa mais 1; assim, cada caso-base custa 2 primitivas.
 
-Em uma chamada não-base, além das duas chamadas recursivas e da intercalação, as operações locais somam 17 primitivas:
+Em uma chamada não-base, as operações locais somam 17 primitivas, incluindo as chamadas recursivas, a chamada de intercalação e as atualizações de `total`:
 
 | Operação local em uma chamada não-base | Quantidade |
 |---|---:|
@@ -461,7 +477,8 @@ Em uma chamada não-base, além das duas chamadas recursivas e da intercalação
 | atribuição `total = 0` | 1 |
 | chamada recursiva esquerda + soma e atribuição em `total += ...` | 3 |
 | cálculo `meio + 1` + chamada recursiva direita + soma e atribuição | 4 |
-| chamada de `intercalarV5` + soma e atribuição em `total += ...` | 3 |
+| chamada de `intercalarV5` | 1 |
+| soma e atribuição em `total += resultado da intercalação` | 2 |
 | `return total` | 1 |
 | **Total local** | **17** |
 
@@ -491,7 +508,7 @@ Logo, `f₅(n) ∈ Θ(n log n)`.
 
 ### 10.3 V6 — Merge Sort com cópia apenas da metade esquerda
 
-A V6 copia somente a metade esquerda para o vetor auxiliar. A metade direita permanece no vetor principal, reduzindo o volume de cópias.
+A V6 copia somente a metade esquerda para o vetor auxiliar. A metade direita permanece no vetor principal, reduzindo o volume de cópias. O custo da chamada a `intercalarV6` é contabilizado na tabela da função recursiva; a tabela a seguir detalha apenas o corpo da intercalação.
 
 **Contagem da função `intercalarV6`**
 
@@ -529,7 +546,9 @@ Somando as linhas da intercalação:
 M_6(m)=6L+11m+3R+10
 \]
 
-A contagem da função recursiva `ordenarEContarV6` tem o mesmo custo local de 17 primitivas por chamada não-base da V5: a condição, o cálculo de `meio`, as duas chamadas recursivas, a chamada de intercalação, as atualizações de `total` e o retorno são estruturados da mesma forma.
+A atribuição `aux[i] = v[inicio + i]` custa quatro primitivas por elemento: uma soma para calcular o índice, uma leitura no vetor original, uma escrita no auxiliar e uma atribuição. O incremento `i++` é contado separadamente. O laço de cópia, portanto, acrescenta `6L + 2` primitivas quando incluímos a inicialização e o teste final.
+
+A contagem da função recursiva `ordenarEContarV6` tem o mesmo custo local de 17 primitivas por chamada não-base da V5: a condição, o cálculo de `meio`, as duas chamadas recursivas, a chamada de intercalação, as atualizações de `total` e o retorno são estruturados da mesma forma. A chamada de `intercalarV6` está incluída nesse total local, e não na tabela do corpo da intercalação.
 
 Assim:
 
@@ -606,24 +625,26 @@ Além disso, `TestesInversoes` compara os resultados das sete versões instrumen
 
 ## 12. Experimentos de tempo
 
-O experimento mede as sete versões em dois cenários: vetor estritamente decrescente e vetor aleatório reproduzível. Para cada cenário são utilizados 8 tamanhos (`100`, `250`, `500`, `1000`, `2000`, `4000`, `8000` e `12000`) e 5 repetições por versão e tamanho. A mediana é calculada a partir das cinco medições.
+O enunciado exige:
+- pelo menos 8 tamanhos de entrada;
+- pelo menos 5 repetições por tamanho;
+- uso da mediana;
+- mesma entrada para comparar as versões;
+- aquecimento da JVM antes das medições;
+- geração da entrada e impressão fora da região cronometrada;
+- cópia do vetor antes de cada repetição para V5 e V6, pois essas versões ordenam a cópia internamente.
 
-A JVM recebe 10 chamadas de aquecimento por versão, cenário e tamanho; esses tempos são descartados. A geração dos vetores ocorre fora da região cronometrada. Antes de cada repetição, o programa cria uma cópia da entrada-base também fora do cronômetro, para que todas as versões recebam o mesmo conteúdo. O tempo medido inclui a execução do método da versão, inclusive a cópia interna de V5 e V6.
-
-O cenário aleatório utiliza a semente-base `20261201` somada ao tamanho da entrada. Assim, as entradas aleatórias são reproduzíveis. Os valores são gerados no intervalo de `-1.000.000` a `1.000.000`.
-
-A medição em Java usa `System.nanoTime()`. O CSV `resultados/tempos.csv` contém as colunas `cenario,versao,n,repeticao,tempo_ns,inversoes`, com uma linha para cada repetição. Portanto, a execução completa gera 560 medições (2 cenários × 7 versões × 8 tamanhos × 5 repetições).
+A medição em Java usa `System.nanoTime()`. O programa `Experimento.java` executa os dois cenários (`decrescente` e `aleatorio`), com dez aquecimentos e cinco repetições para cada combinação de cenário, versão e tamanho. A semente do vetor aleatório é `20261201`, e os valores são gerados no intervalo de −1.000.000 a 1.000.000. Ao ser executado, o programa grava uma nova medição em `resultados/tempos.csv`; o arquivo `resultados/tempos(5).csv` incluído neste pacote é a execução oficial usada nas tabelas e gráficos do relatório, e não é sobrescrito pelo programa.
 
 ### 12.1 Cuidados para uma medição justa
 
-1. Gere uma entrada-base por tamanho e cenário.
+1. Gere uma entrada-base para cada tamanho `n` e cenário.
 2. Use a mesma entrada-base em todas as versões daquele cenário.
-3. Execute 10 aquecimentos da JVM por versão, cenário e tamanho; descarte esses tempos.
-4. Para cada repetição, prepare uma cópia da entrada fora do cronômetro.
+3. Faça dez aquecimentos da JVM por versão, cenário e tamanho, descartando esses tempos.
+4. Para cada uma das cinco repetições, prepare uma cópia da entrada fora do cronômetro.
 5. Cronometre somente a chamada do método que conta inversões.
-6. Armazene cada tempo em nanossegundos no CSV.
-7. Calcule a mediana das cinco repetições.
-8. Registre máquina, processador, memória, sistema operacional e versão do Java.
+6. Armazene cada medição em nanossegundos e calcule a mediana das cinco repetições.
+7. Registre processador, memória, sistema operacional e versão do Java.
 
 ### 12.2 Gráficos obrigatórios
 
@@ -667,12 +688,40 @@ Executar os experimentos de tempo:
 java -cp out experimentos.Experimento
 ```
 
-O programa gera `resultados/tempos.csv`, com os cenários `decrescente` e `aleatorio`. A execução completa contém 560 medições e sobrescreve o CSV anterior.
-
 Executar a aplicação principal:
 
 ```bash
 java -cp out Main
 ```
 
+Para enviar as alterações ao repositório GitHub depois de revisar os arquivos:
+
+```bash
+git add .
+git commit -m "Finaliza projeto de contagem de inversoes"
+git push
+```
+
 Se algum arquivo ou pacote tiver nome diferente na versão entregue, ajustar o comando para refletir a estrutura real do diretório.
+
+## 14. Resultados da execução validada
+
+A versão entregue foi compilada e testada. Os resultados desta execução foram:
+
+- Compilação: concluída sem erros.
+- Equivalência: nove casos de borda e 10.000 entradas aleatórias aprovados, com semente `123456789`.
+- Contador instrumentado: 200 entradas aleatórias pequenas comparadas com V0.
+- Validação matemática: contador e função teórica coincidiram para as sete versões nos 12 tamanhos `0, 1, 2, 3, 4, 5, 8, 16, 31, 32, 100 e 1.000` (84 combinações).
+- Contagem em `n = 1.000`: V5 = 209.329 primitivas; V6 = 186.779 primitivas.
+- Experimento de tempo: `tempos(5).csv` contém 560 registros, cobrindo dois cenários, sete versões, oito tamanhos e cinco repetições por combinação.
+- Speedup em `n = 12.000`: 157,67× no cenário decrescente e 155,59× no cenário aleatório.
+
+### Ambiente das medições
+
+- Sistema operacional: Windows 11.
+- Java: JDK 27.0.1.1.
+- Processador: AMD Ryzen 5 5600 (6 núcleos).
+- Memória RAM: 16 GB.
+- GPU informada: AMD Radeon RX 6750 XT (não utilizada pelo algoritmo, que executa na CPU).
+
+Os gráficos e as tabelas de medianas foram gerados exclusivamente a partir de `resultados/tempos(5).csv`. O tempo dividido por `f(n)` no cenário aleatório deve ser interpretado como comparação indicativa, pois uma entrada aleatória não necessariamente atinge o pior caso teórico. Os gráficos finais estão em `resultados/graficos/`; as medianas, o speedup e a validação dos dados estão nos arquivos CSV e TXT da pasta `resultados/`.

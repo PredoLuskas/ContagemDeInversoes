@@ -10,41 +10,37 @@ import java.util.Locale;
 import java.util.Random;
 
 /**
- * Mede o tempo mediano das versoes V0 a V6 em dois cenarios:
- * vetor estritamente decrescente e vetor aleatorio reproduzivel.
- * A geracao das entradas e a copia-base para cada chamada ficam fora do cronometro.
+ * Executa o experimento de tempo para V0 a V6 em vetores decrescentes e
+ * aleatorios. A entrada e preparada fora da regiao cronometrada.
  */
 public final class Experimento {
     private static final int REPETICOES = 5;
     private static final int AQUECIMENTOS = 10;
     private static final int[] TAMANHOS = {100, 250, 500, 1000, 2000, 4000, 8000, 12000};
-    private static final long SEMENTE_ALEATORIA = 20261201L;
-    private static final int VALOR_MINIMO = -1_000_000;
-    private static final int VALOR_MAXIMO = 1_000_000;
+    private static final long SEMENTE = 20261201L;
 
     private Experimento() { }
 
     public static void main(String[] args) throws IOException {
         Path arquivo = Path.of("resultados", "tempos.csv");
         Files.createDirectories(arquivo.getParent());
+        Random gerador = new Random(SEMENTE);
 
         try (BufferedWriter writer = Files.newBufferedWriter(arquivo)) {
             writer.write("cenario,versao,n,repeticao,tempo_ns,inversoes\n");
 
             for (int n : TAMANHOS) {
                 int[] decrescente = gerarVetorDecrescente(n);
-                executarCenario(writer, "decrescente", n, decrescente);
+                int[] aleatorio = gerarVetorAleatorio(n, gerador);
 
-                int[] aleatorio = gerarVetorAleatorio(n, SEMENTE_ALEATORIA + n);
-                executarCenario(writer, "aleatorio", n, aleatorio);
+                executarCenario(writer, "decrescente", decrescente);
+                executarCenario(writer, "aleatorio", aleatorio);
             }
         }
 
         System.out.println("Experimento concluido. Arquivo: " + arquivo.toAbsolutePath());
-        System.out.println("Cenarios: decrescente e aleatorio.");
-        System.out.printf(Locale.US, "Configuracao: %d aquecimentos, %d repeticoes, semente %d.%n",
-                AQUECIMENTOS, REPETICOES, SEMENTE_ALEATORIA);
-        System.out.println("A V0 pode levar mais tempo nos maiores tamanhos.");
+        System.out.println("Aquecimentos por versao/cenario/tamanho: " + AQUECIMENTOS);
+        System.out.println("Repeticoes medidas: " + REPETICOES);
     }
 
     @FunctionalInterface
@@ -52,45 +48,60 @@ public final class Experimento {
         long executar(int[] vetor);
     }
 
-    private static void executarCenario(BufferedWriter writer, String cenario,
-                                        int n, int[] entrada) throws IOException {
-        executarTamanho(writer, cenario, "V0", entrada, ContagemInversoes::inversoesV0);
-        executarTamanho(writer, cenario, "V1", entrada, ContagemInversoes::inversoesV1);
-        executarTamanho(writer, cenario, "V2", entrada, ContagemInversoes::inversoesV2);
-        executarTamanho(writer, cenario, "V3", entrada, ContagemInversoes::inversoesV3);
-        executarTamanho(writer, cenario, "V4", entrada, ContagemInversoes::inversoesV4);
-        executarTamanho(writer, cenario, "V5", entrada, ContagemInversoes::inversoesV5);
-        executarTamanho(writer, cenario, "V6", entrada, ContagemInversoes::inversoesV6);
+    private static final class Versao {
+        private final String nome;
+        private final Algoritmo algoritmo;
+
+        private Versao(String nome, Algoritmo algoritmo) {
+            this.nome = nome;
+            this.algoritmo = algoritmo;
+        }
     }
 
-    private static void executarTamanho(BufferedWriter writer, String cenario,
-                                        String versao, int[] entrada,
-                                        Algoritmo algoritmo) throws IOException {
-        // Aquecimento da JVM; os resultados destas chamadas sao descartados.
-        for (int i = 0; i < AQUECIMENTOS; i++) {
-            algoritmo.executar(entrada.clone());
+    private static Versao[] versoes() {
+        return new Versao[] {
+            new Versao("V0", ContagemInversoes::inversoesV0),
+            new Versao("V1", ContagemInversoes::inversoesV1),
+            new Versao("V2", ContagemInversoes::inversoesV2),
+            new Versao("V3", ContagemInversoes::inversoesV3),
+            new Versao("V4", ContagemInversoes::inversoesV4),
+            new Versao("V5", ContagemInversoes::inversoesV5),
+            new Versao("V6", ContagemInversoes::inversoesV6)
+        };
+    }
+
+    private static void executarCenario(BufferedWriter writer, String cenario,
+                                        int[] entrada) throws IOException {
+        for (Versao versao : versoes()) {
+            // Aquecimento da JVM. A entrada e copiada fora de qualquer cronometro.
+            for (int i = 0; i < AQUECIMENTOS; i++) {
+                versao.algoritmo.executar(entrada.clone());
+            }
+
+            long[] tempos = new long[REPETICOES];
+            long[] resultados = new long[REPETICOES];
+
+            for (int repeticao = 0; repeticao < REPETICOES; repeticao++) {
+                int[] copia = entrada.clone();
+                long inicio = System.nanoTime();
+                resultados[repeticao] = versao.algoritmo.executar(copia);
+                long fim = System.nanoTime();
+                tempos[repeticao] = fim - inicio;
+            }
+
+            for (int repeticao = 0; repeticao < REPETICOES; repeticao++) {
+                if (resultados[repeticao] != resultados[0]) {
+                    throw new IllegalStateException("Resultado divergente em " + versao.nome
+                            + ", cenario=" + cenario + ", n=" + entrada.length);
+                }
+                writer.write(String.format(Locale.US, "%s,%s,%d,%d,%d,%d%n",
+                        cenario, versao.nome, entrada.length, repeticao + 1,
+                        tempos[repeticao], resultados[repeticao]));
+            }
+
+            System.out.printf(Locale.US, "%s %s n=%d mediana=%d ns%n",
+                    cenario, versao.nome, entrada.length, mediana(tempos));
         }
-
-        long[] tempos = new long[REPETICOES];
-        long resultado = -1;
-
-        for (int repeticao = 0; repeticao < REPETICOES; repeticao++) {
-            int[] copia = entrada.clone(); // Preparacao fora da regiao cronometrada.
-            long inicio = System.nanoTime();
-            resultado = algoritmo.executar(copia);
-            long fim = System.nanoTime();
-            tempos[repeticao] = fim - inicio;
-        }
-
-        long mediana = mediana(tempos);
-        for (int repeticao = 0; repeticao < REPETICOES; repeticao++) {
-            writer.write(String.format(Locale.US, "%s,%s,%d,%d,%d,%d%n",
-                    cenario, versao, entrada.length, repeticao + 1,
-                    tempos[repeticao], resultado));
-        }
-
-        System.out.printf(Locale.US, "%s | %s | n=%d | mediana=%d ns%n",
-                cenario, versao, entrada.length, mediana);
     }
 
     private static long mediana(long[] valores) {
@@ -107,12 +118,10 @@ public final class Experimento {
         return vetor;
     }
 
-    private static int[] gerarVetorAleatorio(int n, long semente) {
+    private static int[] gerarVetorAleatorio(int n, Random gerador) {
         int[] vetor = new int[n];
-        Random random = new Random(semente);
-        int amplitude = VALOR_MAXIMO - VALOR_MINIMO + 1;
         for (int i = 0; i < n; i++) {
-            vetor[i] = random.nextInt(amplitude) + VALOR_MINIMO;
+            vetor[i] = gerador.nextInt(2_000_001) - 1_000_000;
         }
         return vetor;
     }

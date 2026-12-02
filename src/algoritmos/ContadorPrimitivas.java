@@ -476,12 +476,8 @@ public final class ContadorPrimitivas {
             if (i >= tamanhoEsquerda) {
                 break;
             }
-            int indice = inicio + i;
-            c.somar(1); // operacao inicio + i
-            int valor = v[indice];
-            c.somar(1); // leitura v[inicio + i]
-            aux[i] = valor;
-            c.somar(2); // escrita aux[i] e atribuicao
+            aux[i] = v[inicio + i];
+            c.somar(4); // aritmetica inicio + i, leitura, escrita e atribuicao
             i++;
             c.somar(1); // i++
         }
